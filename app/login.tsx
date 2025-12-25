@@ -1,25 +1,20 @@
 
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert } from 'react-native';
 import React, { useState } from 'react';
-import { Link, useRouter } from 'expo-router';
+import { Link } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { FIREBASE_AUTH } from '../firebaseConfig'; // Adjust the path as necessary
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { auth } from '../firebaseConfig';
 
 const Login = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
-    const router = useRouter();
-    const auth = FIREBASE_AUTH;
 
     const signIn = async () => {
         setLoading(true);
         try {
-            const response = await signInWithEmailAndPassword(auth, email, password);
-            await AsyncStorage.setItem('userToken', response.user.uid);
-            router.replace('/(tabs)');
-        } catch (error: any) {
+            await signInWithEmailAndPassword(auth, email, password);
+        } catch (error: any) { 
             Alert.alert('Login failed', error.message);
         } finally {
             setLoading(false);

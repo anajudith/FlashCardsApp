@@ -1,22 +1,19 @@
 
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert } from 'react-native';
 import React, { useState } from 'react';
-import { Link, useRouter } from 'expo-router';
+import { Link } from 'expo-router';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { FIREBASE_AUTH } from '../firebaseConfig'; // Adjust the path as necessary
+import { auth } from '../firebaseConfig';
 
 const SignUp = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
-    const router = useRouter();
-    const auth = FIREBASE_AUTH;
 
     const signUp = async () => {
         setLoading(true);
         try {
             await createUserWithEmailAndPassword(auth, email, password);
-            router.replace('/login');
         } catch (error: any) {
             Alert.alert('Sign up failed', error.message);
         } finally {

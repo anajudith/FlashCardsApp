@@ -1,44 +1,36 @@
-
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter, useSegments } from 'expo-router';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth } from '../firebaseConfig'; // Correctly import auth
 
-const AuthContext = createContext<any>(null);
-
-export function useAuth() {
-    return useContext(AuthContext);
+interface AuthContextType {
+  user: User | null;
+  loading: boolean;
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-    const [user, setUser] = useState<string | null>(null);
-    const router = useRouter();
-    const segments = useSegments();
+const AuthContext = createContext<AuthContextType>({
+  user: null,
+  loading: true,
+});
 
-    useEffect(() => {
-        const checkUser = async () => {
-            const userToken = await AsyncStorage.getItem('userToken');
-            setUser(userToken);
+export const useAuth = () => useContext(AuthContext);
 
-            const inAuthGroup = segments[0] === '(auth)';
+export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
 
-            if (userToken && inAuthGroup) {
-                router.replace('/(tabs)');
-            } else if (!userToken && !inAuthGroup) {
-                router.replace('/login');
-            }
-        };
+  useEffect(() => {
+    // Use the correct auth object
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setUser(user);
+      setLoading(false);
+    });
 
-        checkUser();
-    }, [user, segments]);
+    return () => unsubscribe();
+  }, []);
 
-    const logout = async () => {
-        await AsyncStorage.removeItem('userToken');
-        setUser(null);
-    };
-
-    return (
-        <AuthContext.Provider value={{ user, logout }}>
-            {children}
-        </AuthContext.Provider>
-    );
-}
+  return (
+    <AuthContext.Provider value={{ user, loading }}>
+      {children}
+    </AuthContext.Provider>
+  );
+};

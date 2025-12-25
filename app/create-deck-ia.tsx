@@ -1,5 +1,6 @@
 
-import { useState, useCallback } from 'react'; // Importa o useCallback
+import { useAuth } from '../components/AuthProvider';
+import { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,115 +9,113 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  TouchableOpacity, // Importa o TouchableOpacity
+  TouchableOpacity,
 } from 'react-native';
 import { router } from 'expo-router';
-import { addDeck, publishDeck } from '../hooks/useDecks';
+import { useDecks } from '../hooks/useDecks';
 import { addCard } from '../hooks/useCards';
 import { OpennoteClient } from '@opennote-ed/sdk';
-
+import { ref, update, push } from 'firebase/database';
+import { FIREBASE_REALTIME_DB } from '../firebaseConfig';
 
 export default function CreateDeckIaScreen() {
   const [topic, setTopic] = useState('');
   const [cardCount, setCardCount] = useState('10');
   const [isGenerating, setIsGenerating] = useState(false);
+  const { user } = useAuth();
+  const { addDeck } = useDecks();
 
   const client = new OpennoteClient({
     api_key: 'sk_opennote_2b1c9ce2-d97f-43c1-9ba4-4f32f7079302',
-});
-  // CORREÇÃO: A função agora está envolvida em useCallback.
+  });
+
   const handleGenerate = useCallback(async () => {
-    Alert.alert('Depuração', 'Passo 1: handleGenerate foi chamado.');
-
-    if (!topic) {
-      Alert.alert('Campo obrigatório', 'Por favor, descreva o tema do baralho.');
+    if (!user) {
+      Alert.alert('Erro de Autenticação', 'Você precisa estar logado para criar um baralho.');
       return;
     }
 
-    const count = parseInt(cardCount, 10);
-    if (isNaN(count) || count <= 0) {
-      Alert.alert('Valor inválido', 'A quantidade de cards deve ser um número positivo.');
-      return;
-    }
-    
     setIsGenerating(true);
     try {
-      Alert.alert('Depuração', 'Passo 2: Validação passou, entrando no bloco try.');
-      const apiKey = process.env.EXPO_PUBLIC_OPENNOTE_API_KEY;
-      if (!apiKey) {
-        throw new Error('FALHA CRÍTICA: A chave da API não foi encontrada.');
+      console.log('[DIAGNOSTIC-IA] STEP 1: Iniciando a chamada para a API de IA...');
+      const response = await client.interactives.flashcards.create({
+        set_description: topic,
+        count: parseInt(cardCount, 10),
+      });
+
+      // --- LOG DEFINITIVO --- //
+      console.log('[DIAGNOSTIC-IA] STEP 2: Resposta recebida da API de IA:', JSON.stringify(response, null, 2));
+
+      if (!response || !response.flashcards || response.flashcards.length === 0) {
+        throw new Error('A IA não retornou cards. A resposta pode estar vazia ou mal formatada.');
       }
-      Alert.alert('Depuração', 'Passo 3: Chave da API encontrada. Prestes a fazer o fetch.');
 
-      // const apiResponse = await fetch('https://api.opennote.ai/v1/generate/flashcards', {
-      //   method: 'POST',
-      //   headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      //   body: JSON.stringify({ set_description: topic, count: count }),
-      // });
-       const handleCreateAIFlashcards = async () => {
-          setIsGenerating(true);
-          
-          try {
-            // Tente a URL com /v1/ e sem barra no final se a anterior falhou
-            const response = await client.interactives.flashcards.create({
-              set_description: "Eu quero estudar sobre react",
-              count: 10,
-              set_name: "React"
-            });
-        
-            console.log(response);
-        
-            Alert.alert("Sucesso!", "Flashcards gerados com sucesso.");
-            // fetchPublicDecks();
-        
-          } catch (err: any) {
-            Alert.alert("Erro", err.message);
-          } finally {
-            setIsGenerating(false);
-          }
-        };
-      Alert.alert('Depuração', 'Passo 4: Chamada fetch completada.');
+      const deckName = response.set_name || topic;
+      console.log(`[DIAGNOSTIC-IA] STEP 3: Criando baralho "${deckName}" no Firebase...`);
+      const newDeckId = await addDeck(deckName, false);
 
-      // if (!response.ok) {
-      //   const errorText = await response.text();
-      //   throw new Error(`Erro da API: ${response.status} - ${errorText}`);
-      // }
+      if (!newDeckId) {
+        throw new Error('Falha ao criar o baralho no banco de dados. a função addDeck não retornou um ID.');
+      }
 
-      // const response = await response.json();
-      // if (!response.success || !response.flashcards) {
-      //   throw new Error('A IA não conseguiu gerar os cards. Tente novamente.');
-      // }
-
-      // const newDeckId = await addDeck({ title: response.set_name || topic, description: `Gerado por IA sobre: ${topic}` });
-      // if (!newDeckId) { throw new Error('Não foi possível criar o baralho no sistema.'); }
-
+      console.log(`[DIAGNOSTIC-IA] STEP 4: Baralho criado com ID: ${newDeckId}. Adicionando cards...`);
       // for (const card of response.flashcards) {
-      //   await addCard(newDeckId, { front: card.front, back: card.back, status: 'new_card' });
+      //   await addCard(newDeckId, { front: card.front, back: card.back }, user.uid);
       // }
-      
-      // await publishDeck(newDeckId);
-      // Alert.alert('Sucesso!', `O baralho "${response.set_name}" foi criado e publicado.`);
-      // router.replace(`/deck/${newDeckId}`);
+      const updates: any = {};
+
+response.flashcards.forEach((card: any) => {
+  const cardId = push(ref(FIREBASE_REALTIME_DB)).key;
+
+  updates[`decks/${newDeckId}/cards/${cardId}`] = {
+    front: card.front,
+    back: card.back,
+    userId: user.uid,
+    status: 'active',
+  };
+});
+
+// atualiza contador também
+updates[`decks/${newDeckId}/cardCount`] = response.flashcards.length;
+
+// 🔥 WRITE ÚNICO E ATÔMICO
+await update(ref(FIREBASE_REALTIME_DB), updates);
+      console.log('[DIAGNOSTIC-IA] STEP 5: Todos os cards adicionados.');
+
+      Alert.alert('Sucesso!', `O baralho "${deckName}" foi criado com sucesso.`);
+      router.replace(`/deck/${newDeckId}`);
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Ocorreu um erro desconhecido.';
-      Alert.alert('Depuração - Erro', `Passo 5: Bloco catch ativado. Erro: ${errorMessage}`);
+      console.error('[DIAGNOSTIC-IA-ERROR] Erro no bloco catch:', errorMessage);
+      Alert.alert('Erro ao Gerar Baralho', errorMessage);
     } finally {
       setIsGenerating(false);
     }
-  }, [topic, cardCount]); // Dependências do useCallback
+  }, [topic, cardCount, user, addDeck]);
 
   return (
     <ScrollView style={styles.container}>
       <Text style={styles.header}>Gerar Baralho com IA</Text>
-      <TextInput style={styles.input} value={topic} onChangeText={setTopic} placeholder="Ex: Vocabulário básico de espanhol" />
+      <Text style={styles.label}>Tema do Baralho</Text>
+      <TextInput
+        style={styles.input}
+        value={topic}
+        onChangeText={setTopic}
+        placeholder="Ex: Vocabulário básico de espanhol"
+      />
       <Text style={styles.label}>Quantidade de Cards</Text>
-      <TextInput style={styles.input} value={cardCount} onChangeText={setCardCount} placeholder="10" keyboardType="number-pad" />
+      <TextInput
+        style={styles.input}
+        value={cardCount}
+        onChangeText={setCardCount}
+        placeholder="10"
+        keyboardType="number-pad"
+      />
       <View style={styles.buttonContainer}>
         {isGenerating ? (
           <ActivityIndicator size="large" color="#007AFF" />
         ) : (
-          // CORREÇÃO: Substituição do Button por TouchableOpacity para maior confiabilidade.
           <TouchableOpacity style={styles.button} onPress={handleGenerate}>
             <Text style={styles.buttonText}>Gerar Baralho Inteligente</Text>
           </TouchableOpacity>
@@ -132,7 +131,6 @@ const styles = StyleSheet.create({
   label: { fontSize: 16, marginBottom: 8, color: '#333' },
   input: { borderWidth: 1, borderColor: '#ccc', backgroundColor: '#fff', padding: 12, borderRadius: 8, marginBottom: 20, fontSize: 16 },
   buttonContainer: { marginTop: 10 },
-  // Estilos adicionados para o novo botão
   button: {
     backgroundColor: '#007AFF',
     padding: 15,

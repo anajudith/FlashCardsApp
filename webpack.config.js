@@ -1,8 +1,16 @@
-
 const createExpoWebpackConfigAsync = require('@expo/webpack-config');
 
 module.exports = async function (env, argv) {
   const config = await createExpoWebpackConfigAsync(env, argv);
+
+  // Adiciona o alias para 'react-native'
+  if (!config.resolve) {
+    config.resolve = {};
+  }
+  if (!config.resolve.alias) {
+    config.resolve.alias = {};
+  }
+  config.resolve.alias['react-native$'] = 'react-native-web';
 
   // Adiciona uma regra para lidar com as fontes dos ícones.
   // Esta é a configuração padrão para garantir que as fontes sejam
